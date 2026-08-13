@@ -1,0 +1,20 @@
+[Unit]
+Description=Blog Comment Server
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/blog-comment-server
+ExecStart=/opt/blog-comment-server/blog-comment-server
+Environment=CONFIG_PATH=/opt/blog-comment-server/config.json
+Restart=always
+RestartSec=5
+
+# 安全加固
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

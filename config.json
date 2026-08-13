@@ -1,0 +1,16 @@
+{
+  "port": 8812,
+  "db_path": "./data/blog.db",
+  "admin_token": "change-me-to-a-random-secret",
+  "rate_limit": {
+    "enabled": true,
+    "per_minute": 3
+  },
+  "captcha": {
+    "length": 4,
+    "expire_seconds": 300
+  },
+  "cors": {
+    "allowed_origins": ["*"]
+  }
+}

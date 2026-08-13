@@ -1,0 +1,8 @@
+# Data directory for SQLite
+*.db
+*.db-shm
+*.db-wal
+
+# Build output
+blog-comment-server
+/bin/
