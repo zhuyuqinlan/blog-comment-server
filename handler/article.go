@@ -16,21 +16,23 @@ func NewArticleHandler(svc *service.ArticleService) *ArticleHandler {
 	return &ArticleHandler{svc: svc}
 }
 
-// CreateArticle POST /api/articles
-func (h *ArticleHandler) CreateArticle(w http.ResponseWriter, r *http.Request) {
-	var req model.CreateArticleRequest
+// SyncArticles POST /api/articles
+func (h *ArticleHandler) SyncArticles(w http.ResponseWriter, r *http.Request) {
+	var req []model.ArticleSyncItem
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSONMsg(w, http.StatusBadRequest, "请求格式错误")
 		return
 	}
 
-	if req.ID == "" {
-		writeJSONMsg(w, http.StatusBadRequest, "缺少文章 ID")
-		return
+	for _, item := range req {
+		if item.ID == "" {
+			writeJSONMsg(w, http.StatusBadRequest, "缺少文章 ID")
+			return
+		}
 	}
 
-	if err := h.svc.Ensure(req.ID, req.Title); err != nil {
-		writeJSONMsg(w, http.StatusInternalServerError, "创建文章记录失败")
+	if err := h.svc.ReplaceAll(req); err != nil {
+		writeJSONMsg(w, http.StatusInternalServerError, "同步文章失败")
 		return
 	}
 

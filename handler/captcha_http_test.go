@@ -11,6 +11,7 @@ import (
 
 	"github.com/zhuyuqinlan/blog-comment-server/captcha"
 	"github.com/zhuyuqinlan/blog-comment-server/db"
+	"github.com/zhuyuqinlan/blog-comment-server/middleware"
 	"github.com/zhuyuqinlan/blog-comment-server/model"
 	"github.com/zhuyuqinlan/blog-comment-server/service"
 )
@@ -29,15 +30,25 @@ func buildTestRouter(t *testing.T) (chi.Router, *captcha.Store) {
 	}
 
 	commentSvc := service.NewCommentService(database)
+	articleSvc := service.NewArticleService(database)
 	store := captcha.NewStore(300)
 	rl := service.NewRateLimiter(100, false)
 
+	if err := articleSvc.ReplaceAll([]model.ArticleSyncItem{{ID: "test-article", Title: "Test Article"}}); err != nil {
+		t.Fatalf("ensure test article: %v", err)
+	}
+
 	h := NewCommentHandler(commentSvc, store, rl)
+
+	apiKey, _ := service.GetOrCreateAPIKey(database)
 
 	r := chi.NewRouter()
 	r.Route("/api", func(r chi.Router) {
 		r.Get("/captcha", h.GetCaptcha)
 		r.Post("/comments", h.CreateComment)
+		r.With(middleware.APIKey(apiKey)).Delete("/comments/{id}", func(w http.ResponseWriter, r *http.Request) {
+			h.DeleteComment(w, r, apiKey)
+		})
 	})
 	return r, store
 }

@@ -87,15 +87,15 @@ func (h *CommentHandler) CreateComment(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, comment)
 }
 
-// DeleteComment DELETE /api/admin/comments/{id}?token=xxx
-func (h *CommentHandler) DeleteComment(w http.ResponseWriter, r *http.Request, adminToken string) {
-	token := r.URL.Query().Get("token")
-	if token == "" || token != adminToken {
+// DeleteComment DELETE /api/comments/{id}
+// 使用 X-API-Key 鉴权，删除评论及其所有子评论
+func (h *CommentHandler) DeleteComment(w http.ResponseWriter, r *http.Request, apiKey string) {
+	if r.Header.Get("X-API-Key") != apiKey {
 		writeJSONMsg(w, http.StatusForbidden, "无权限")
 		return
 	}
 
-	idStr := strings.TrimPrefix(r.URL.Path, "/api/admin/comments/")
+	idStr := strings.TrimPrefix(r.URL.Path, "/api/comments/")
 	idStr = strings.Trim(idStr, "/")
 
 	id, err := strconv.ParseInt(idStr, 10, 64)
@@ -104,7 +104,7 @@ func (h *CommentHandler) DeleteComment(w http.ResponseWriter, r *http.Request, a
 		return
 	}
 
-	if err := h.svc.Delete(id); err != nil {
+	if err := h.svc.DeleteCascade(id); err != nil {
 		writeJSONMsg(w, http.StatusNotFound, err.Error())
 		return
 	}

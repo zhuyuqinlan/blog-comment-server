@@ -48,7 +48,7 @@ func (s *CommentService) GetByArticle(articleID string) ([]*model.Comment, int, 
 		if parentID.Valid {
 			c.ParentID = &parentID.Int64
 		}
-		c.Replies = []*model.Comment{} // 确保不为 null
+		c.Replies = []*model.Comment{}
 
 		node := &model.CommentNode{Comment: &c, Children: []*model.CommentNode{}}
 		nodeMap[c.ID] = node
@@ -56,18 +56,15 @@ func (s *CommentService) GetByArticle(articleID string) ([]*model.Comment, int, 
 		if c.ParentID == nil || !rootID.Valid || rootID.Int64 == 0 {
 			roots = append(roots, node)
 		} else {
-			// 找到根评论，加入其 children
 			rootNode, ok := nodeMap[rootID.Int64]
 			if ok {
 				rootNode.Children = append(rootNode.Children, node)
 			} else {
-				// 根评论可能已被删除或不存在，当作顶层评论
 				roots = append(roots, node)
 			}
 		}
 	}
 
-	// 转换为 API 返回格式
 	comments := make([]*model.Comment, 0, len(roots))
 	for _, root := range roots {
 		c := *root.Comment
@@ -83,7 +80,6 @@ func (s *CommentService) GetByArticle(articleID string) ([]*model.Comment, int, 
 
 // Create 发表评论
 func (s *CommentService) Create(req *model.CreateCommentRequest, ip string) (*model.Comment, error) {
-	// 参数校验
 	req.Name = strings.TrimSpace(req.Name)
 	req.Content = strings.TrimSpace(req.Content)
 	req.Email = strings.TrimSpace(req.Email)
@@ -99,22 +95,23 @@ func (s *CommentService) Create(req *model.CreateCommentRequest, ip string) (*mo
 		return nil, fmt.Errorf("邮箱格式不正确")
 	}
 
-	// 计算邮箱 MD5
 	emailMD5 := ""
 	if req.Email != "" {
 		h := md5.Sum([]byte(strings.ToLower(req.Email)))
 		emailMD5 = hex.EncodeToString(h[:])
 	}
 
-	// 确保文章存在
-	if _, err := s.db.Exec(`INSERT OR IGNORE INTO articles (id, title) VALUES (?, '')`, req.ArticleID); err != nil {
-		return nil, fmt.Errorf("ensure article: %w", err)
+	var articleID string
+	err := s.db.QueryRow(`SELECT id FROM articles WHERE id = ?`, req.ArticleID).Scan(&articleID)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("文章不存在")
+		}
+		return nil, fmt.Errorf("query article: %w", err)
 	}
 
-	// 处理 parent_id 和 root_id
 	var rootID sql.NullInt64
 	if req.ParentID != nil {
-		// 找到根评论
 		var pid, rid sql.NullInt64
 		err := s.db.QueryRow(`SELECT id, root_id FROM comments WHERE id = ? AND is_deleted = 0`, *req.ParentID).Scan(&pid, &rid)
 		if err != nil {
@@ -123,7 +120,6 @@ func (s *CommentService) Create(req *model.CreateCommentRequest, ip string) (*mo
 		if rid.Valid && rid.Int64 > 0 {
 			rootID = rid
 		} else {
-			// 父评论本身就是根评论
 			rootID = sql.NullInt64{Int64: *req.ParentID, Valid: true}
 		}
 	}
@@ -153,6 +149,75 @@ func (s *CommentService) Create(req *model.CreateCommentRequest, ip string) (*mo
 		CreatedAt: now,
 		Replies:   []*model.Comment{},
 	}, nil
+}
+
+// DeleteCascade 删除评论及其所有子评论（硬删除）
+func (s *CommentService) DeleteCascade(id int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
+
+	var exists bool
+	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM comments WHERE id = ?)`, id).Scan(&exists)
+	if err != nil {
+		return fmt.Errorf("check comment: %w", err)
+	}
+	if !exists {
+		return fmt.Errorf("评论不存在")
+	}
+
+	_, err = tx.Exec(`
+		WITH RECURSIVE descendants AS (
+			SELECT id FROM comments WHERE id = ?
+			UNION ALL
+			SELECT c.id FROM comments c
+			INNER JOIN descendants d ON c.parent_id = d.id
+		)
+		DELETE FROM comments WHERE id IN descendants
+	`, id)
+	if err != nil {
+		return fmt.Errorf("cascade delete: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+
+	slog.Info("comment cascade deleted", "id", id)
+	return nil
+}
+
+// DeleteOrphanComments 清理悬空评论（文章不存在 或 根评论已被删）
+func (s *CommentService) DeleteOrphanComments() error {
+	_, err := s.db.Exec(`
+		WITH RECURSIVE descendants AS (
+			SELECT id FROM comments WHERE article_id NOT IN (SELECT id FROM articles)
+			UNION ALL
+			SELECT c.id FROM comments c
+			INNER JOIN descendants d ON c.parent_id = d.id
+		)
+		DELETE FROM comments WHERE id IN descendants
+	`)
+	if err != nil {
+		return fmt.Errorf("delete orphan comments: %w", err)
+	}
+
+	_, err = s.db.Exec(`
+		DELETE FROM comments
+		WHERE is_deleted = 1
+		  AND (
+			  id IN (SELECT parent_id FROM comments WHERE parent_id IS NOT NULL)
+		  	  OR id IN (SELECT root_id FROM comments WHERE root_id IS NOT NULL)
+		  )
+	`)
+	if err != nil {
+		return fmt.Errorf("delete dangling replies: %w", err)
+	}
+
+	slog.Info("orphan comments cleaned")
+	return nil
 }
 
 // Delete 软删除评论

@@ -45,3 +45,12 @@ type CreateArticleRequest struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 }
+
+// SyncArticlesRequest 批量同步文章请求
+type SyncArticlesRequest []ArticleSyncItem
+
+// ArticleSyncItem 文章同步项
+type ArticleSyncItem struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}

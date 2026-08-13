@@ -8,10 +8,9 @@ import (
 type Config struct {
 	Port      int        `json:"port"`
 	DBPath    string     `json:"db_path"`
-	AdminToken string    `json:"admin_token"`
-	RateLimit  RateLimit  `json:"rate_limit"`
-	Captcha    CaptchaCfg `json:"captcha"`
-	CORS       CORSCfg   `json:"cors"`
+	RateLimit RateLimit  `json:"rate_limit"`
+	Captcha   CaptchaCfg `json:"captcha"`
+	CORS      CORSCfg    `json:"cors"`
 }
 
 type RateLimit struct {
@@ -21,7 +20,7 @@ type RateLimit struct {
 
 type CaptchaCfg struct {
 	Length        int `json:"length"`
-	ExpireSeconds int `json:"expire_seconds"`
+	ExpireSeconds int  `json:"expire_seconds"`
 }
 
 type CORSCfg struct {
@@ -30,9 +29,8 @@ type CORSCfg struct {
 
 func Default() *Config {
 	return &Config{
-		Port:       8812,
-		DBPath:     "./data/blog.db",
-		AdminToken: "change-me-to-a-random-secret",
+		Port:     8812,
+		DBPath:   "./data/blog.db",
 		RateLimit: RateLimit{
 			Enabled:   true,
 			PerMinute: 3,
@@ -57,7 +55,7 @@ func Load(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return cfg, nil // 不存在则使用默认配置
+			return cfg, nil
 		}
 		return nil, err
 	}
@@ -68,7 +66,6 @@ func Load(path string) (*Config, error) {
 	return cfg, nil
 }
 
-// Save 保存配置文件（首次运行时生成默认配置）
 func (c *Config) Save(path string) error {
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {

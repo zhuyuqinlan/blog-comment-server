@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -20,7 +21,6 @@ import (
 )
 
 func main() {
-	// 加载配置
 	cfgPath := os.Getenv("CONFIG_PATH")
 	if cfgPath == "" {
 		cfgPath = "config.json"
@@ -32,18 +32,15 @@ func main() {
 		os.Exit(1)
 	}
 
-	// 初始化日志
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
 	})))
 
-	// 确保数据目录存在
 	if err := os.MkdirAll("data", 0755); err != nil {
 		slog.Error("failed to create data directory", "error", err)
 		os.Exit(1)
 	}
 
-	// 初始化数据库
 	database, err := db.Open(cfg.DBPath)
 	if err != nil {
 		slog.Error("failed to open database", "error", err)
@@ -56,27 +53,22 @@ func main() {
 		os.Exit(1)
 	}
 
-	// 初始化服务
 	articleSvc := service.NewArticleService(database)
 	commentSvc := service.NewCommentService(database)
 	captchaStore := captcha.NewStore(cfg.Captcha.ExpireSeconds)
 	rateLimiter := service.NewRateLimiter(cfg.RateLimit.PerMinute, cfg.RateLimit.Enabled)
 
-	// 初始化 API Key
 	apiKey, err := service.GetOrCreateAPIKey(database)
 	if err != nil {
 		slog.Error("failed to init api key", "error", err)
 		os.Exit(1)
 	}
 
-	// 初始化 handlers
 	articleH := handler.NewArticleHandler(articleSvc)
 	commentH := handler.NewCommentHandler(commentSvc, captchaStore, rateLimiter)
 
-	// 构建路由
 	r := chi.NewRouter()
 
-	// 中间件
 	r.Use(chimw.RequestID)
 	r.Use(chimw.RealIP)
 	r.Use(chimw.Logger)
@@ -84,31 +76,29 @@ func main() {
 	r.Use(middleware.CORS(cfg.CORS.AllowedOrigins))
 	r.Use(middleware.JSON)
 
-	// API 路由
 	r.Route("/api", func(r chi.Router) {
-		// 验证码
 		r.Get("/captcha", commentH.GetCaptcha)
 
-		// 评论
 		r.Get("/comments", commentH.ListComments)
 		r.Post("/comments", commentH.CreateComment)
 
-		// 文章（需要 API Key）
-		r.With(middleware.APIKey(apiKey)).Post("/articles", articleH.CreateArticle)
+		r.Get("/config", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+			json.NewEncoder(w).Encode(map[string]string{"api_key": apiKey})
+		})
 
-		// 管理（删除评论）
-		r.Delete("/admin/comments/{id}", func(w http.ResponseWriter, r *http.Request) {
-			commentH.DeleteComment(w, r, cfg.AdminToken)
+		r.With(middleware.APIKey(apiKey)).Post("/articles", articleH.SyncArticles)
+		r.With(middleware.APIKey(apiKey)).Delete("/comments/{id}", func(w http.ResponseWriter, r *http.Request) {
+			commentH.DeleteComment(w, r, apiKey)
 		})
 	})
 
-	// 健康检查
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"status":"ok"}`))
 	})
 
-	// 优雅关闭
 	go func() {
 		sigCh := make(chan os.Signal, 1)
 		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
