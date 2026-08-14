@@ -2,15 +2,46 @@ package service
 
 import (
 	"crypto/md5"
+	cryptorand "crypto/rand"
 	"database/sql"
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"math/rand"
 	"strings"
 	"time"
 
 	"github.com/zhuyuqinlan/blog-comment-server/model"
 )
+
+// anonymousNames 匿名评论自动生成的中文昵称候选池
+var anonymousNames = []string{
+	"匿名访客",
+	"匆匆过客",
+	"天涯旅人",
+	"无名过客",
+	"清风过客",
+	"山野闲人",
+	"青衫客",
+	"竹里人",
+	"云中客",
+	"南风知意",
+	"踏雪无痕",
+	"闲云野鹤",
+	"暮雨行人",
+	"一盏清茶",
+	"半卷诗书",
+	"观澜客",
+}
+
+// generateAnonymousName 生成随机中文匿名昵称，附带短 UUID 用于区分
+func generateAnonymousName() string {
+	shortID := make([]byte, 4)
+	if _, err := cryptorand.Read(shortID); err != nil {
+		return anonymousNames[0]
+	}
+	return fmt.Sprintf("%s %s", anonymousNames[rand.Intn(len(anonymousNames))], hex.EncodeToString(shortID))
+}
 
 type CommentService struct {
 	db *sql.DB
@@ -85,7 +116,9 @@ func (s *CommentService) Create(req *model.CreateCommentRequest, ip string) (*mo
 	req.Email = strings.TrimSpace(req.Email)
 	req.Website = strings.TrimSpace(req.Website)
 
-	if len(req.Name) < 2 || len(req.Name) > 50 {
+	if req.Name == "" {
+		req.Name = generateAnonymousName()
+	} else if len(req.Name) < 2 || len(req.Name) > 50 {
 		return nil, fmt.Errorf("名称长度需要在 2-50 个字符之间")
 	}
 	if len(req.Content) < 1 || len(req.Content) > 2000 {
